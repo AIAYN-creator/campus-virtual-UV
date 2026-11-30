@@ -1,23 +1,20 @@
+import { Suspense } from 'react'
 import { OrbitControls } from '@react-three/drei'
 import { RigidBody } from '@react-three/rapier'
+import { CampusBase } from './CampusBase'
+import { SolarLighting } from './SolarLighting'
 
 /**
- * Minimal R3F + Rapier base scene used to verify rendering and physics wiring.
+ * Main R3F + Rapier campus scene combining astronomical lighting and Burjassot OSM base.
  */
 export function BaseScene() {
   return (
     <>
-      <color attach="background" args={['#b8d8f8']} />
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[12, 18, 10]} intensity={1.4} castShadow />
+      <SolarLighting />
 
-      {/* Ground plane */}
-      <RigidBody type="fixed" colliders="cuboid">
-        <mesh position={[0, -0.5, 0]} receiveShadow>
-          <boxGeometry args={[40, 1, 40]} />
-          <meshStandardMaterial color="#6b8e6b" />
-        </mesh>
-      </RigidBody>
+      <Suspense fallback={null}>
+        <CampusBase />
+      </Suspense>
 
       {/* Dynamic test box */}
       <RigidBody position={[0, 3, 0]} colliders="cuboid">
