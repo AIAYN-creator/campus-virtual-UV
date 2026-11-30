@@ -2,6 +2,8 @@
 
 Simulador 3D interactivo en el navegador para el **Campus de Burjassot-Paterna** (Universitat de València), inspirado en [stanfordsimulator.com](https://stanfordsimulator.com/).
 
+**Demo en vivo:** [https://aiayn-creator.github.io/campus-virtual-UV/](https://aiayn-creator.github.io/campus-virtual-UV/)
+
 ![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat&logo=vite&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?style=flat&logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat&logo=typescript&logoColor=white)
