@@ -18,5 +18,5 @@
 
 ## Roadmap de versiones
 - **v1 (Burjassot Simulator):** exteriores completos de Burjassot, Valenbisi, físicas de salto, ciclo solar real, mapa `M` y guiños locales.
-- **v2 (Social & Identidad):** customización de avatar, autenticación por tiers (`@uv.es`, `@alumni.uv.es`, Gmail), notas/grafitis persistentes y NPCs icónicos.
+- **v2 (Social, Identidad & Atmósfera):** customización de avatar, climatología ajustable (lluvia, nublado, niebla o tiempo real de Burjassot vía Open-Meteo), autenticación por tiers (`@uv.es`, `@alumni.uv.es`, Gmail), notas/grafitis persistentes y NPCs icónicos.
 - **v3+ (Multicampus & Interiores):** interiores clave y salto a Tarongers / Blasco Ibáñez / La Nau con transición temática de tranvía/metro.
