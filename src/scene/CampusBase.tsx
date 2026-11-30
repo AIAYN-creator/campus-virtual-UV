@@ -3,8 +3,8 @@ import { useGLTF } from '@react-three/drei'
 import { RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 
-const GROUND_MODEL_URL = '/models/base/burjassot-ground.glb'
-const BLOCKS_MODEL_URL = '/models/base/burjassot-blocks.glb'
+const GROUND_MODEL_URL = `${import.meta.env.BASE_URL}models/base/burjassot-ground.glb`
+const BLOCKS_MODEL_URL = `${import.meta.env.BASE_URL}models/base/burjassot-blocks.glb`
 
 function cloneWithShadows(source: THREE.Object3D, castShadow: boolean, receiveShadow: boolean) {
   const cloned = source.clone(true)

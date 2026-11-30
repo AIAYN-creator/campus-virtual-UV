@@ -69,8 +69,12 @@ interface HeroBuildingInstanceProps {
   readonly spec: HeroBuildingModelSpec
 }
 
+export function resolveModelUrl(modelPath: string): string {
+  return `${import.meta.env.BASE_URL}${modelPath.replace(/^\//, '')}`
+}
+
 function HeroBuildingInstance({ building, spec }: HeroBuildingInstanceProps) {
-  const gltf = useGLTF(spec.modelPath)
+  const gltf = useGLTF(resolveModelUrl(spec.modelPath))
   const scene = useMemo(() => cloneWithShadows(gltf.scene), [gltf.scene])
 
   const [width, height, depth] = spec.colliderSize
@@ -108,5 +112,5 @@ export function HeroBuildings() {
 }
 
 for (const spec of Object.values(HERO_BUILDING_SPECS)) {
-  useGLTF.preload(spec.modelPath)
+  useGLTF.preload(resolveModelUrl(spec.modelPath))
 }
