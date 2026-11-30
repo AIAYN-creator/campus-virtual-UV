@@ -1,21 +1,21 @@
-Copyright (c) 2026 AIAYN-creator. All Rights Reserved.
+MIT License
 
-This software, its source code, 3D assets, textures, data files, and
-associated documentation (collectively, the "Project") are proprietary and
-confidential to the copyright holder.
+Copyright (c) 2026 AIAYN-creator
 
-NO LICENSE IS GRANTED:
-Without prior written permission from the copyright holder, you may NOT:
-1. Copy, reproduce, or redistribute the Project or any part of it, in source
-   or compiled/binary form.
-2. Modify, adapt, translate, or create derivative works based on the Project.
-3. Use the Project or its assets for any commercial purpose, public
-   deployment, or mirror hosting.
-4. Sublicense, sell, rent, or transfer rights to the Project.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-Permitted contributors may view and run the Project locally solely for the
-purpose of authorized development and testing in accordance with
-CONTRIBUTING.md.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-For licensing inquiries or written permission, please contact the repository
-owner via GitHub (@AIAYN-creator).
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
