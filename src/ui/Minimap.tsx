@@ -1,4 +1,4 @@
-import { CAMPUS_BUILDINGS } from '../data/campusBuildings'
+import { CAMPUS_BUILDINGS, getCampusBuildingById } from '../data/campusBuildings'
 import { useCampusStore } from '../state/useCampusStore'
 import {
   anchorToXZ,
@@ -6,6 +6,7 @@ import {
   distanceMeters2D,
   formatDistanceAndCompass,
   worldToMapNormalized,
+  yawToMapRotationDeg,
 } from './mapProjection'
 
 const MINIMAP_SIZE = 160
@@ -18,13 +19,25 @@ function toSvgCoord(normalized: number): number {
 
 export function Minimap() {
   const playerPosition = useCampusStore((s) => s.playerPosition)
+  const playerYaw = useCampusStore((s) => s.playerYaw)
   const isMapOpen = useCampusStore((s) => s.isMapOpen)
+  const selectedDestinationId = useCampusStore((s) => s.selectedDestinationId)
   const toggleMap = useCampusStore((s) => s.toggleMap)
 
   const playerXZ = anchorToXZ(playerPosition)
   const playerNorm = worldToMapNormalized(playerXZ)
   const playerSvgX = toSvgCoord(playerNorm.x)
   const playerSvgY = toSvgCoord(playerNorm.y)
+  const playerRotDeg = yawToMapRotationDeg(playerYaw)
+
+  const destBuilding = selectedDestinationId
+    ? getCampusBuildingById(selectedDestinationId)
+    : undefined
+  const destXZ = destBuilding ? anchorToXZ(destBuilding.anchor) : null
+  const destNorm = destXZ ? worldToMapNormalized(destXZ) : null
+  const destSvgX = destNorm ? toSvgCoord(destNorm.x) : null
+  const destSvgY = destNorm ? toSvgCoord(destNorm.y) : null
+  const destDistanceLabel = destXZ ? formatDistanceAndCompass(playerXZ, destXZ) : null
 
   let nearestName = ''
   let nearestDist = Number.POSITIVE_INFINITY
@@ -152,6 +165,20 @@ export function Minimap() {
             E
           </text>
 
+          {/* Active wayfinding dashed guide line */}
+          {destSvgX !== null && destSvgY !== null && (
+            <line
+              x1={playerSvgX}
+              y1={playerSvgY}
+              x2={destSvgX}
+              y2={destSvgY}
+              stroke="#fbbf24"
+              strokeWidth={1.8}
+              strokeDasharray="4 3"
+              opacity={0.95}
+            />
+          )}
+
           {/* Building markers */}
           {CAMPUS_BUILDINGS.map((building) => {
             const xz = anchorToXZ(building.anchor)
@@ -159,42 +186,91 @@ export function Minimap() {
             const cx = toSvgCoord(norm.x)
             const cy = toSvgCoord(norm.y)
             const meta = BUILDING_CATEGORY_META[building.category]
+            const isDestination = building.id === selectedDestinationId
             return (
-              <circle
-                key={building.id}
-                cx={cx}
-                cy={cy}
-                r={4}
-                fill={meta.color}
-                stroke="#0b1220"
-                strokeWidth={1.25}
-              >
-                <title>
-                  {building.shortName} ({formatDistanceAndCompass(playerXZ, xz)})
-                </title>
-              </circle>
+              <g key={building.id}>
+                {isDestination && (
+                  <>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={9.5}
+                      fill="rgba(251, 191, 36, 0.16)"
+                      stroke="#fbbf24"
+                      strokeWidth={1.5}
+                      strokeDasharray="3 2"
+                    />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={6.2}
+                      fill="none"
+                      stroke="#fef08a"
+                      strokeWidth={1}
+                    />
+                  </>
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={isDestination ? 4.8 : 4}
+                  fill={meta.color}
+                  stroke={isDestination ? '#fef08a' : '#0b1220'}
+                  strokeWidth={isDestination ? 1.6 : 1.25}
+                >
+                  <title>
+                    {building.shortName} ({formatDistanceAndCompass(playerXZ, xz)})
+                  </title>
+                </circle>
+              </g>
             )
           })}
 
-          {/* Live player marker */}
-          <circle
-            cx={playerSvgX}
-            cy={playerSvgY}
-            r={8}
-            fill="rgba(56, 189, 248, 0.28)"
-          />
-          <circle
-            cx={playerSvgX}
-            cy={playerSvgY}
-            r={4.2}
-            fill="#38bdf8"
-            stroke="#f8fafc"
-            strokeWidth={1.6}
-          >
+          {/* Live directional player arrow */}
+          <g transform={`translate(${playerSvgX}, ${playerSvgY}) rotate(${playerRotDeg})`}>
+            <circle cx={0} cy={0} r={9} fill="rgba(56, 189, 248, 0.24)" />
+            <polygon
+              points="0,-7.5 5.5,6 0,3 -5.5,6"
+              fill="#38bdf8"
+              stroke="#f8fafc"
+              strokeWidth={1.3}
+              strokeLinejoin="round"
+            />
             <title>Tu posición</title>
-          </circle>
+          </g>
         </svg>
       </div>
+
+      {destBuilding && destDistanceLabel && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+            marginTop: 7,
+            padding: '4px 7px',
+            borderRadius: 6,
+            backgroundColor: 'rgba(251, 191, 36, 0.14)',
+            border: '1px solid rgba(251, 191, 36, 0.45)',
+            fontSize: 10.5,
+            color: '#fef08a',
+            fontWeight: 600,
+          }}
+          title={`Ruta a ${destBuilding.name}: ${destDistanceLabel}`}
+        >
+          <span
+            style={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            → {destBuilding.shortName}
+          </span>
+          <span style={{ flexShrink: 0, color: '#fbbf24' }}>{destDistanceLabel}</span>
+        </div>
+      )}
 
       <div
         style={{
@@ -220,7 +296,10 @@ export function Minimap() {
 
         <button
           type="button"
-          onClick={toggleMap}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            toggleMap()
+          }}
           aria-expanded={isMapOpen}
           style={{
             cursor: 'pointer',

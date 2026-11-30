@@ -1,7 +1,9 @@
+import { getCampusBuildingById } from '../data/campusBuildings'
 import { BURJASSOT_CAMPUS } from '../data/campusConfig'
 import { useCampusStore } from '../state/useCampusStore'
 import { CampusMapModal } from './CampusMapModal'
 import { InteractionToast } from './InteractionToast'
+import { anchorToXZ, formatDistanceAndCompass } from './mapProjection'
 import { Minimap } from './Minimap'
 import { TimeOfDaySlider } from './TimeOfDaySlider'
 
@@ -14,10 +16,33 @@ const CONTROL_HINTS: ReadonlyArray<readonly [string, string]> = [
   ['M', 'mapa'],
 ]
 
+const KBD_STYLE = {
+  padding: '1px 5px',
+  borderRadius: 4,
+  backgroundColor: 'rgba(248, 250, 252, 0.14)',
+  border: '1px solid rgba(248, 250, 252, 0.22)',
+  color: '#f8fafc',
+  fontFamily: 'inherit',
+  fontWeight: 700,
+  fontSize: 10,
+} as const
+
 export function HudOverlay() {
   const locomotionMode = useCampusStore((s) => s.locomotionMode)
   const cameraPerspective = useCampusStore((s) => s.cameraPerspective)
   const nearbyPrompt = useCampusStore((s) => s.nearbyPrompt)
+  const isRidingValenbisi = useCampusStore((s) => s.isRidingValenbisi)
+  const setRidingValenbisi = useCampusStore((s) => s.setRidingValenbisi)
+  const selectedDestinationId = useCampusStore((s) => s.selectedDestinationId)
+  const setSelectedDestinationId = useCampusStore((s) => s.setSelectedDestinationId)
+  const playerPosition = useCampusStore((s) => s.playerPosition)
+
+  const destBuilding = selectedDestinationId
+    ? getCampusBuildingById(selectedDestinationId)
+    : undefined
+  const destDistanceLabel = destBuilding
+    ? formatDistanceAndCompass(anchorToXZ(playerPosition), anchorToXZ(destBuilding.anchor))
+    : null
 
   return (
     <>
@@ -39,6 +64,75 @@ export function HudOverlay() {
           Modo: {locomotionMode} · Cámara: {cameraPerspective}
         </div>
       </div>
+
+      {destBuilding && destDistanceLabel && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 25,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 10,
+            maxWidth: 'calc(100vw - 540px)',
+            padding: '7px 12px',
+            borderRadius: 999,
+            backgroundColor: 'rgba(11, 18, 32, 0.86)',
+            border: '1px solid rgba(251, 191, 36, 0.55)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            backdropFilter: 'blur(8px)',
+            color: '#f8fafc',
+            fontSize: 12,
+            pointerEvents: 'auto',
+          }}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              backgroundColor: '#fbbf24',
+              boxShadow: '0 0 8px #fbbf24',
+              flexShrink: 0,
+            }}
+          />
+          <span
+            style={{
+              fontWeight: 600,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Ruta a <strong style={{ color: '#fef08a' }}>{destBuilding.shortName}</strong> ·{' '}
+            <span style={{ color: '#fbbf24' }}>{destDistanceLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur()
+              setSelectedDestinationId(null)
+            }}
+            style={{
+              cursor: 'pointer',
+              flexShrink: 0,
+              padding: '3px 9px',
+              borderRadius: 999,
+              border: '1px solid rgba(251, 191, 36, 0.5)',
+              backgroundColor: 'rgba(251, 191, 36, 0.16)',
+              color: '#fef08a',
+              fontSize: 11,
+              fontWeight: 700,
+            }}
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
 
       {nearbyPrompt && (
         <div
@@ -82,7 +176,7 @@ export function HudOverlay() {
           border: '1px solid rgba(248, 250, 252, 0.14)',
           color: '#e2e8f0',
           fontSize: 11,
-          pointerEvents: 'none',
+          pointerEvents: 'auto',
           backdropFilter: 'blur(6px)',
         }}
       >
@@ -96,23 +190,49 @@ export function HudOverlay() {
                 ·
               </span>
             )}
-            <kbd
-              style={{
-                padding: '1px 5px',
-                borderRadius: 4,
-                backgroundColor: 'rgba(248, 250, 252, 0.14)',
-                border: '1px solid rgba(248, 250, 252, 0.22)',
-                color: '#f8fafc',
-                fontFamily: 'inherit',
-                fontWeight: 700,
-                fontSize: 10,
-              }}
-            >
-              {keyLabel}
-            </kbd>
+            <kbd style={KBD_STYLE}>{keyLabel}</kbd>
             <span>{actionLabel}</span>
           </span>
         ))}
+
+        <span aria-hidden="true" style={{ opacity: 0.45 }}>
+          ·
+        </span>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setRidingValenbisi(!isRidingValenbisi)
+          }}
+          aria-pressed={isRidingValenbisi}
+          title={
+            isRidingValenbisi
+              ? 'Soltar bici Valenbisi (tecla B)'
+              : 'Pedir bici Valenbisi aquí (tecla B)'
+          }
+          style={{
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '2px 8px',
+            borderRadius: 6,
+            border: isRidingValenbisi
+              ? '1px solid rgba(239, 68, 68, 0.65)'
+              : '1px solid rgba(56, 189, 248, 0.45)',
+            backgroundColor: isRidingValenbisi
+              ? 'rgba(220, 38, 38, 0.24)'
+              : 'rgba(56, 189, 248, 0.16)',
+            color: '#f8fafc',
+            fontFamily: 'inherit',
+            fontSize: 11,
+            fontWeight: 600,
+          }}
+        >
+          <kbd style={KBD_STYLE}>B</kbd>
+          <span>{isRidingValenbisi ? 'Soltar bici' : 'Pedir Valenbisi'}</span>
+        </button>
       </div>
 
       <Minimap />

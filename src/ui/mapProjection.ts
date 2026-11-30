@@ -155,3 +155,16 @@ export function formatDistanceAndCompass(
   const dir = getCompassDirection(from, to)
   return `${formatDistanceMeters(dist)} ${dir}`
 }
+
+/**
+ * Converts Three.js `playerYaw` in radians (0 = looking toward -Z / North,
+ * +yaw = turning left / West) into clockwise SVG rotation degrees in [0, 360)
+ * where 0 deg points up (North), +90 deg points right (East), 180 deg South,
+ * and 270 deg West.
+ */
+export function yawToMapRotationDeg(yaw: number): number {
+  if (!Number.isFinite(yaw)) return 0
+  const rawDeg = (-yaw * 180) / Math.PI
+  const normalized = ((rawDeg % 360) + 360) % 360
+  return normalized === 360 ? 0 : normalized + 0
+}

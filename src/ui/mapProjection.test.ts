@@ -9,6 +9,7 @@ import {
   formatDistanceMeters,
   getCompassDirection,
   worldToMapNormalized,
+  yawToMapRotationDeg,
   type MapBounds,
 } from './mapProjection'
 
@@ -103,5 +104,25 @@ describe('mapProjection', () => {
     expect(formatDistanceAndCompass([10, 20], [10.4, 20.2])).toBe('Aquí (0 m)')
     expect(formatDistanceAndCompass([0, 0], [-100, 0])).toBe('100 m O')
     expect(formatDistanceAndCompass([0, 0], [0, 250])).toBe('250 m S')
+  })
+
+  it('converts Three.js playerYaw into 2D SVG clockwise rotation degrees', () => {
+    // 0 = looking North (-Z) -> 0 deg (up)
+    expect(yawToMapRotationDeg(0)).toBe(0)
+    // -PI/2 = turning right / East (+X) -> +90 deg
+    expect(yawToMapRotationDeg(-Math.PI / 2)).toBeCloseTo(90, 6)
+    // PI or -PI = looking South (+Z) -> 180 deg
+    expect(yawToMapRotationDeg(Math.PI)).toBeCloseTo(180, 6)
+    expect(yawToMapRotationDeg(-Math.PI)).toBeCloseTo(180, 6)
+    // +PI/2 = turning left / West (-X) -> 270 deg (-90 deg)
+    expect(yawToMapRotationDeg(Math.PI / 2)).toBeCloseTo(270, 6)
+    // Intercardinal angles
+    expect(yawToMapRotationDeg(-Math.PI / 4)).toBeCloseTo(45, 6)
+    expect(yawToMapRotationDeg(Math.PI / 4)).toBeCloseTo(315, 6)
+    // Full turns and non-finite inputs
+    expect(yawToMapRotationDeg(Math.PI * 2)).toBeCloseTo(0, 6)
+    expect(yawToMapRotationDeg(-Math.PI * 2.5)).toBeCloseTo(90, 6)
+    expect(yawToMapRotationDeg(Number.NaN)).toBe(0)
+    expect(yawToMapRotationDeg(Number.POSITIVE_INFINITY)).toBe(0)
   })
 })

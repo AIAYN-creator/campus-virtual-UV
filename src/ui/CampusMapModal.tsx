@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { CAMPUS_BUILDINGS, type CampusBuilding } from '../data/campusBuildings'
+import {
+  CAMPUS_BUILDINGS,
+  getCampusBuildingById,
+  type CampusBuilding,
+} from '../data/campusBuildings'
 import { BURJASSOT_CAMPUS } from '../data/campusConfig'
 import { useCampusStore } from '../state/useCampusStore'
 import {
@@ -8,6 +12,7 @@ import {
   BURJASSOT_MAP_BOUNDS,
   formatDistanceAndCompass,
   worldToMapNormalized,
+  yawToMapRotationDeg,
 } from './mapProjection'
 
 const MAP_SVG_SIZE = 600
@@ -56,9 +61,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function CampusMapModal() {
   const isMapOpen = useCampusStore((s) => s.isMapOpen)
   const playerPosition = useCampusStore((s) => s.playerPosition)
+  const playerYaw = useCampusStore((s) => s.playerYaw)
+  const selectedDestinationId = useCampusStore((s) => s.selectedDestinationId)
   const toggleMap = useCampusStore((s) => s.toggleMap)
+  const setSelectedDestinationId = useCampusStore((s) => s.setSelectedDestinationId)
 
-  const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null)
   const [hoveredBuildingId, setHoveredBuildingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -98,19 +105,51 @@ export function CampusMapModal() {
   const playerNorm = worldToMapNormalized(playerXZ, BURJASSOT_MAP_BOUNDS)
   const playerSvgX = toMapSvg(playerNorm.x)
   const playerSvgY = toMapSvg(playerNorm.y)
+  const playerRotDeg = yawToMapRotationDeg(playerYaw)
 
-  const activeBuildingId = hoveredBuildingId ?? selectedBuildingId
-  const activeBuilding: CampusBuilding | undefined = activeBuildingId
-    ? CAMPUS_BUILDINGS.find((b) => b.id === activeBuildingId)
+  const destBuilding: CampusBuilding | undefined = selectedDestinationId
+    ? getCampusBuildingById(selectedDestinationId)
     : undefined
-
-  const activeXZ = activeBuilding ? anchorToXZ(activeBuilding.anchor) : null
-  const activeNorm = activeXZ
-    ? worldToMapNormalized(activeXZ, BURJASSOT_MAP_BOUNDS)
+  const destXZ = destBuilding ? anchorToXZ(destBuilding.anchor) : null
+  const destNorm = destXZ
+    ? worldToMapNormalized(destXZ, BURJASSOT_MAP_BOUNDS)
     : null
+  const destSvgX = destNorm ? toMapSvg(destNorm.x) : null
+  const destSvgY = destNorm ? toMapSvg(destNorm.y) : null
+  const destDistanceLabel = destXZ
+    ? formatDistanceAndCompass(playerXZ, destXZ)
+    : null
+
+  const hoveredBuilding: CampusBuilding | undefined =
+    hoveredBuildingId && hoveredBuildingId !== selectedDestinationId
+      ? getCampusBuildingById(hoveredBuildingId)
+      : undefined
+  const hoveredXZ = hoveredBuilding ? anchorToXZ(hoveredBuilding.anchor) : null
+  const hoveredNorm = hoveredXZ
+    ? worldToMapNormalized(hoveredXZ, BURJASSOT_MAP_BOUNDS)
+    : null
+
+  const activeBuildingId = hoveredBuildingId ?? selectedDestinationId
+  const activeBuilding = hoveredBuilding ?? destBuilding
+  const activeXZ = activeBuilding ? anchorToXZ(activeBuilding.anchor) : null
+
+  const handleToggleDestination = (buildingId: string) => {
+    setSelectedDestinationId(
+      selectedDestinationId === buildingId ? null : buildingId,
+    )
+  }
 
   const worldSpanMeters = BURJASSOT_MAP_BOUNDS.maxX - BURJASSOT_MAP_BOUNDS.minX
   const scale100mPx = (100 / worldSpanMeters) * MAP_DRAW_SPAN
+
+  const routeMidX =
+    destSvgX !== null ? (playerSvgX + destSvgX) / 2 : null
+  const routeMidY =
+    destSvgY !== null ? (playerSvgY + destSvgY) / 2 : null
+  const routeSvgDist =
+    destSvgX !== null && destSvgY !== null
+      ? Math.hypot(destSvgX - playerSvgX, destSvgY - playerSvgY)
+      : 0
 
   return (
     <div
@@ -165,31 +204,54 @@ export function CampusMapModal() {
             <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
               Posición actual: X {Math.round(playerXZ[0])} m · Z {Math.round(playerXZ[1])} m
               {!playerNorm.inBounds ? ' (fuera del perímetro principal)' : ''}
-              {activeBuilding && activeXZ
-                ? ` · Destino: ${activeBuilding.shortName} (${formatDistanceAndCompass(
-                    playerXZ,
-                    activeXZ,
-                  )})`
-                : ''}
+              {destBuilding && destDistanceLabel
+                ? ` · Ruta activa: ${destBuilding.shortName} (${destDistanceLabel})`
+                : activeBuilding && activeXZ
+                  ? ` · Vista previa: ${activeBuilding.shortName} (${formatDistanceAndCompass(
+                      playerXZ,
+                      activeXZ,
+                    )})`
+                  : ''}
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleMap}
-            style={{
-              cursor: 'pointer',
-              padding: '6px 12px',
-              borderRadius: 8,
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              color: '#f8fafc',
-              fontSize: 12,
-              fontWeight: 600,
-            }}
-          >
-            Cerrar [Esc]
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {destBuilding && (
+              <button
+                type="button"
+                onClick={() => setSelectedDestinationId(null)}
+                style={{
+                  cursor: 'pointer',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(251, 191, 36, 0.55)',
+                  backgroundColor: 'rgba(251, 191, 36, 0.16)',
+                  color: '#fef08a',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                Cancelar ruta
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleMap}
+              style={{
+                cursor: 'pointer',
+                padding: '6px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(148, 163, 184, 0.3)',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                color: '#f8fafc',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              Cerrar [Esc]
+            </button>
+          </div>
         </header>
 
         {/* Body: Interactive map + Building cards */}
@@ -297,19 +359,57 @@ export function CampusMapModal() {
                   E
                 </text>
 
-                {/* Active distance line from player to selected/hovered building */}
-                {activeNorm && activeXZ && (
+                {/* Hover preview dashed line when hovering a non-selected building */}
+                {hoveredNorm && (
+                  <line
+                    x1={playerSvgX}
+                    y1={playerSvgY}
+                    x2={toMapSvg(hoveredNorm.x)}
+                    y2={toMapSvg(hoveredNorm.y)}
+                    stroke="#38bdf8"
+                    strokeWidth={1.6}
+                    strokeDasharray="4 4"
+                    opacity={0.48}
+                  />
+                )}
+
+                {/* Active wayfinding dashed guide line + live distance label */}
+                {destSvgX !== null && destSvgY !== null && destDistanceLabel && (
                   <g>
                     <line
                       x1={playerSvgX}
                       y1={playerSvgY}
-                      x2={toMapSvg(activeNorm.x)}
-                      y2={toMapSvg(activeNorm.y)}
-                      stroke="#38bdf8"
-                      strokeWidth={2}
-                      strokeDasharray="6 4"
-                      opacity={0.85}
+                      x2={destSvgX}
+                      y2={destSvgY}
+                      stroke="#fbbf24"
+                      strokeWidth={2.6}
+                      strokeDasharray="7 5"
+                      opacity={0.95}
                     />
+                    {routeMidX !== null && routeMidY !== null && routeSvgDist >= 26 && (
+                      <g transform={`translate(${routeMidX}, ${routeMidY})`}>
+                        <rect
+                          x={-34}
+                          y={-10}
+                          width={68}
+                          height={20}
+                          rx={999}
+                          fill="rgba(11, 18, 32, 0.92)"
+                          stroke="#fbbf24"
+                          strokeWidth={1.2}
+                        />
+                        <text
+                          x={0}
+                          y={3.5}
+                          textAnchor="middle"
+                          fontSize={10.5}
+                          fontWeight={700}
+                          fill="#fef08a"
+                        >
+                          {destDistanceLabel}
+                        </text>
+                      </g>
+                    )}
                   </g>
                 )}
 
@@ -320,6 +420,7 @@ export function CampusMapModal() {
                   const cx = toMapSvg(norm.x)
                   const cy = toMapSvg(norm.y)
                   const meta = BUILDING_CATEGORY_META[building.category]
+                  const isDestination = building.id === selectedDestinationId
                   const isActive = building.id === activeBuildingId
                   const placement =
                     BUILDING_LABEL_PLACEMENTS[building.id] ?? DEFAULT_LABEL_PLACEMENT
@@ -328,11 +429,7 @@ export function CampusMapModal() {
                     <g
                       key={building.id}
                       style={{ cursor: 'pointer' }}
-                      onClick={() =>
-                        setSelectedBuildingId((prev) =>
-                          prev === building.id ? null : building.id,
-                        )
-                      }
+                      onClick={() => handleToggleDestination(building.id)}
                       onMouseEnter={() => setHoveredBuildingId(building.id)}
                       onMouseLeave={() =>
                         setHoveredBuildingId((prev) =>
@@ -340,31 +437,44 @@ export function CampusMapModal() {
                         )
                       }
                     >
+                      {isDestination && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={19}
+                          fill="rgba(251, 191, 36, 0.14)"
+                          stroke="#fbbf24"
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                        />
+                      )}
                       {isActive && (
                         <circle
                           cx={cx}
                           cy={cy}
-                          r={16}
+                          r={13.5}
                           fill="rgba(248, 250, 252, 0.14)"
-                          stroke="#f8fafc"
+                          stroke={isDestination ? '#fef08a' : '#f8fafc'}
                           strokeWidth={1.5}
                         />
                       )}
                       <circle
                         cx={cx}
                         cy={cy}
-                        r={isActive ? 9 : 7}
+                        r={isActive || isDestination ? 9 : 7}
                         fill={meta.color}
-                        stroke="#f8fafc"
-                        strokeWidth={isActive ? 2.2 : 1.5}
+                        stroke={isDestination ? '#fef08a' : '#f8fafc'}
+                        strokeWidth={isActive || isDestination ? 2.2 : 1.5}
                       />
                       <text
                         x={cx + placement.dx}
                         y={cy + placement.dy}
                         textAnchor={placement.anchor}
-                        fontSize={isActive ? 12 : 11}
-                        fontWeight={isActive ? 700 : 600}
-                        fill={isActive ? '#f8fafc' : '#cbd5e1'}
+                        fontSize={isActive || isDestination ? 12 : 11}
+                        fontWeight={isActive || isDestination ? 700 : 600}
+                        fill={
+                          isDestination ? '#fef08a' : isActive ? '#f8fafc' : '#cbd5e1'
+                        }
                         style={{
                           paintOrder: 'stroke',
                           stroke: '#0b1220',
@@ -381,24 +491,22 @@ export function CampusMapModal() {
                   )
                 })}
 
-                {/* Live player position */}
+                {/* Live directional player arrow */}
                 <g>
-                  <circle
-                    cx={playerSvgX}
-                    cy={playerSvgY}
-                    r={14}
-                    fill="rgba(56, 189, 248, 0.25)"
-                  />
-                  <circle
-                    cx={playerSvgX}
-                    cy={playerSvgY}
-                    r={6.5}
-                    fill="#38bdf8"
-                    stroke="#f8fafc"
-                    strokeWidth={2}
-                  />
+                  <g
+                    transform={`translate(${playerSvgX}, ${playerSvgY}) rotate(${playerRotDeg})`}
+                  >
+                    <circle cx={0} cy={0} r={14} fill="rgba(56, 189, 248, 0.24)" />
+                    <polygon
+                      points="0,-10.5 7.5,8 0,4 -7.5,8"
+                      fill="#38bdf8"
+                      stroke="#f8fafc"
+                      strokeWidth={1.8}
+                      strokeLinejoin="round"
+                    />
+                  </g>
                   <text
-                    x={playerSvgX + 12}
+                    x={playerSvgX + 13}
                     y={playerSvgY + 4}
                     fontSize={12}
                     fontWeight={700}
@@ -491,6 +599,17 @@ export function CampusMapModal() {
                 />
                 <span>Tu posición</span>
               </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  style={{
+                    width: 14,
+                    height: 0,
+                    borderTop: '2px dashed #fbbf24',
+                    display: 'inline-block',
+                  }}
+                />
+                <span>Ruta activa</span>
+              </span>
             </div>
           </div>
 
@@ -505,13 +624,22 @@ export function CampusMapModal() {
           >
             <div
               style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
                 fontSize: 13,
                 fontWeight: 600,
                 color: '#cbd5e1',
                 marginBottom: 10,
               }}
             >
-              Edificios del campus ({CAMPUS_BUILDINGS.length})
+              <span>Edificios del campus ({CAMPUS_BUILDINGS.length})</span>
+              {destBuilding && (
+                <span style={{ fontSize: 11, color: '#fbbf24' }}>
+                  Destino: {destBuilding.shortName}
+                </span>
+              )}
             </div>
 
             <div
@@ -528,36 +656,46 @@ export function CampusMapModal() {
               {CAMPUS_BUILDINGS.map((building) => {
                 const xz = anchorToXZ(building.anchor)
                 const meta = BUILDING_CATEGORY_META[building.category]
-                const isSelected = building.id === selectedBuildingId
+                const isDestination = building.id === selectedDestinationId
                 const isActive = building.id === activeBuildingId
 
                 return (
-                  <button
+                  <div
                     key={building.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedBuildingId((prev) =>
-                        prev === building.id ? null : building.id,
-                      )
-                    }
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleToggleDestination(building.id)}
+                    onKeyDown={(e) => {
+                      if (
+                        e.target === e.currentTarget &&
+                        (e.key === 'Enter' || e.key === ' ')
+                      ) {
+                        e.preventDefault()
+                        handleToggleDestination(building.id)
+                      }
+                    }}
                     onMouseEnter={() => setHoveredBuildingId(building.id)}
                     onMouseLeave={() =>
                       setHoveredBuildingId((prev) =>
                         prev === building.id ? null : prev,
                       )
                     }
-                    aria-pressed={isSelected}
+                    aria-pressed={isDestination}
                     style={{
                       textAlign: 'left',
                       cursor: 'pointer',
                       padding: 12,
                       borderRadius: 10,
-                      border: isActive
-                        ? `1px solid ${meta.color}`
-                        : '1px solid rgba(148, 163, 184, 0.18)',
-                      backgroundColor: isActive
-                        ? 'rgba(30, 41, 59, 0.95)'
-                        : 'rgba(15, 23, 42, 0.72)',
+                      border: isDestination
+                        ? '1px solid #fbbf24'
+                        : isActive
+                          ? `1px solid ${meta.color}`
+                          : '1px solid rgba(148, 163, 184, 0.18)',
+                      backgroundColor: isDestination
+                        ? 'rgba(251, 191, 36, 0.1)'
+                        : isActive
+                          ? 'rgba(30, 41, 59, 0.95)'
+                          : 'rgba(15, 23, 42, 0.72)',
                       color: '#f8fafc',
                       transition: 'border-color 120ms ease, background-color 120ms ease',
                     }}
@@ -619,7 +757,39 @@ export function CampusMapModal() {
                     >
                       “{building.lore}”
                     </p>
-                  </button>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        marginTop: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedDestinationId(isDestination ? null : building.id)
+                        }}
+                        style={{
+                          cursor: 'pointer',
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          border: isDestination
+                            ? '1px solid rgba(251, 191, 36, 0.7)'
+                            : '1px solid rgba(56, 189, 248, 0.45)',
+                          backgroundColor: isDestination
+                            ? 'rgba(251, 191, 36, 0.2)'
+                            : 'rgba(56, 189, 248, 0.16)',
+                          color: isDestination ? '#fef08a' : '#e0f2fe',
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {isDestination ? 'Cancelar ruta' : 'Marcar ruta'}
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
             </div>

@@ -5,6 +5,7 @@ import { CampusBase } from './CampusBase'
 import { CampusProps } from './CampusProps'
 import { HeroBuildings } from './HeroBuildings'
 import { SolarLighting } from './SolarLighting'
+import { WayfindingGuide } from './WayfindingGuide'
 
 /**
  * Main R3F + Rapier campus scene combining astronomical lighting, Burjassot OSM base,
@@ -24,6 +25,7 @@ export function BaseScene() {
       <ValenbisiStations />
       <VendingMachines />
       <FacultySigns />
+      <WayfindingGuide />
 
       <PlayerController />
     </>
