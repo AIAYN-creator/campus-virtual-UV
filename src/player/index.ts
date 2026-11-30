@@ -1,4 +1,9 @@
 export { PlayerController, type PlayerControllerProps } from './PlayerController'
+export {
+  StudentAvatar,
+  type StudentAvatarMotionState,
+  type StudentAvatarProps,
+} from './StudentAvatar'
 export { ValenbisiBikeModel, type ValenbisiBikeModelProps } from './ValenbisiBikeMesh'
 export {
   computeSteerRate,
@@ -25,12 +30,16 @@ export {
 export {
   canPlayerJump,
   clampPitch,
+  computeAutoFollowCameraYaw,
   computeCameraPose,
   computeHorizontalVelocity,
   computeMeshYawFromVelocity,
   createEmptyMovementInput,
+  isMovementAction,
   lerpAngle,
   mapKeyToAction,
+  PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC,
+  PLAYER_CAMERA_AUTO_FOLLOW_RATE,
   PLAYER_CAMERA_MIN_DISTANCE,
   PLAYER_CAPSULE_HALF_HEIGHT,
   PLAYER_CAPSULE_RADIUS,
@@ -49,7 +58,12 @@ export {
   POSITION_SYNC_EPSILON,
   POSITION_SYNC_INTERVAL_SEC,
   shouldSyncPlayerPosition,
+  shouldSyncPlayerYaw,
+  triggerDiscretePlayerAction,
+  YAW_SYNC_EPSILON,
+  type AutoFollowCameraParams,
   type CameraPose,
+  type DiscreteActionHandlers,
   type MovementInput,
   type PlayerKeyAction,
   type Vec2XZ,

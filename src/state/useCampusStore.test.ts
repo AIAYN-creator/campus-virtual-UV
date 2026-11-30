@@ -7,12 +7,16 @@ describe('useCampusStore', () => {
       campusId: 'burjassot',
       locomotionMode: 'walk',
       cameraPerspective: 'third-person',
+      cameraMode: 'third',
+      playerPosition: [0, 0, 0],
+      playerYaw: 0,
       manualHour: null,
       hourOverride: null,
       isMapOpen: false,
       nearbyInteractableId: null,
       isRidingValenbisi: false,
       nearbyPrompt: null,
+      selectedDestinationId: null,
     })
   })
 
@@ -66,5 +70,23 @@ describe('useCampusStore', () => {
 
     store.setNearbyPrompt(null)
     expect(useCampusStore.getState().nearbyPrompt).toBeNull()
+  })
+
+  it('tracks playerYaw and selectedDestinationId cleanly', () => {
+    const store = useCampusStore.getState()
+    expect(store.playerYaw).toBe(0)
+    expect(store.selectedDestinationId).toBeNull()
+
+    store.setPlayerYaw(Math.PI / 2)
+    expect(useCampusStore.getState().playerYaw).toBeCloseTo(Math.PI / 2, 6)
+
+    store.setPlayerYaw(Number.NaN)
+    expect(useCampusStore.getState().playerYaw).toBe(0)
+
+    store.setSelectedDestinationId('biblioteca-ciencies')
+    expect(useCampusStore.getState().selectedDestinationId).toBe('biblioteca-ciencies')
+
+    store.setSelectedDestinationId(null)
+    expect(useCampusStore.getState().selectedDestinationId).toBeNull()
   })
 })

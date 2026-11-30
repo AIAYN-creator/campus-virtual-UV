@@ -3,16 +3,20 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, useRapier, type RapierRigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 import { useCampusStore } from '../state/useCampusStore'
+import { StudentAvatar, type StudentAvatarMotionState } from './StudentAvatar'
 import { ValenbisiBikeModel } from './ValenbisiBikeMesh'
 import {
   canPlayerJump,
   clampPitch,
+  computeAutoFollowCameraYaw,
   computeCameraPose,
   computeHorizontalVelocity,
   computeMeshYawFromVelocity,
   createEmptyMovementInput,
+  isMovementAction,
   lerpAngle,
   mapKeyToAction,
+  PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC,
   PLAYER_CAMERA_MIN_DISTANCE,
   PLAYER_CAPSULE_HALF_HEIGHT,
   PLAYER_CAPSULE_RADIUS,
@@ -23,6 +27,8 @@ import {
   PLAYER_LOOK_SENSITIVITY,
   PLAYER_THIRD_PERSON_DISTANCE,
   shouldSyncPlayerPosition,
+  shouldSyncPlayerYaw,
+  triggerDiscretePlayerAction,
   type MovementInput,
 } from './playerMovement'
 import {
@@ -127,19 +133,29 @@ export function PlayerController({
   const meshYawRef = useRef(0)
   const jumpCooldownRef = useRef(0)
   const isDraggingRef = useRef(false)
+  const dragCooldownRef = useRef(0)
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
 
   const valenbisiStateRef = useRef<ValenbisiState>(createInitialValenbisiState(0))
   const wasRidingRef = useRef(false)
   const prevCommandedBikeSpeedRef = useRef(0)
 
+  const avatarMotionRef = useRef<StudentAvatarMotionState>({
+    speed: 0,
+    isGrounded: true,
+    isSprinting: false,
+    isRidingValenbisi: false,
+  })
+
   const hasSyncedInitialPosRef = useRef(false)
   const lastSyncedPosRef = useRef<[number, number, number]>([...initialPosition])
+  const lastSyncedYawRef = useRef(0)
   const syncTimerRef = useRef(0)
 
   const cameraMode = useCampusStore((s) => s.cameraMode)
   const isRidingValenbisi = useCampusStore((s) => s.isRidingValenbisi)
   const setPlayerPosition = useCampusStore((s) => s.setPlayerPosition)
+  const setPlayerYaw = useCampusStore((s) => s.setPlayerYaw)
 
   const { camera, gl } = useThree()
   const { rapier, world } = useRapier()
@@ -154,12 +170,10 @@ export function PlayerController({
       const action = mapKeyToAction(event.code)
       if (!action) return
 
-      if (action === 'toggleCamera') {
-        if (!event.repeat) {
-          useCampusStore.getState().toggleCameraMode()
-        }
+      if (triggerDiscretePlayerAction(action, event.repeat, useCampusStore.getState())) {
         return
       }
+      if (!isMovementAction(action)) return
 
       if (event.code === 'Space' || event.code.startsWith('Arrow')) {
         event.preventDefault()
@@ -170,7 +184,7 @@ export function PlayerController({
 
     const handleKeyUp = (event: KeyboardEvent) => {
       const action = mapKeyToAction(event.code)
-      if (!action || action === 'toggleCamera') return
+      if (!action || !isMovementAction(action)) return
       inputRef.current[action] = false
     }
 
@@ -196,12 +210,15 @@ export function PlayerController({
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0 && event.button !== 2) return
       isDraggingRef.current = true
+      dragCooldownRef.current = PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC
       lastPointerRef.current = { x: event.clientX, y: event.clientY }
     }
 
     const handlePointerMove = (event: PointerEvent) => {
       const isPointerLocked = document.pointerLockElement === domElement
       if (!isPointerLocked && !isDraggingRef.current) return
+
+      dragCooldownRef.current = PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC
 
       let deltaX = 0
       let deltaY = 0
@@ -219,7 +236,10 @@ export function PlayerController({
     }
 
     const stopDragging = () => {
-      isDraggingRef.current = false
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false
+        dragCooldownRef.current = PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC
+      }
     }
 
     domElement.addEventListener('pointerdown', handlePointerDown)
@@ -241,9 +261,13 @@ export function PlayerController({
 
     const dt = Math.min(rawDelta, 0.05)
     jumpCooldownRef.current = Math.max(0, jumpCooldownRef.current - dt)
+    if (!isDraggingRef.current) {
+      dragCooldownRef.current = Math.max(0, dragCooldownRef.current - dt)
+    }
 
     const pos = body.translation()
     const currentVel = body.linvel()
+    const activeMode = useCampusStore.getState().cameraMode
 
     // Multi-probe downward raycast so capsule edges on curbs/stairs detect ground reliably.
     let grounded = false
@@ -332,6 +356,28 @@ export function PlayerController({
         const steerVisual = ((bikeInput.steerLeft ? 1 : 0) - (bikeInput.steerRight ? 1 : 0)) * 0.22
         steerAssemblyRef.current.rotation.y = steerVisual
       }
+
+      const meshGroup = characterMeshRef.current
+      if (meshGroup) {
+        meshGroup.rotation.y = nextBikeState.heading
+        meshGroup.rotation.z = nextBikeState.leanAngle
+      }
+
+      avatarMotionRef.current = {
+        speed: nextBikeState.speed,
+        isGrounded: grounded,
+        isSprinting: bikeInput.sprint,
+        isRidingValenbisi: true,
+      }
+
+      yawRef.current = computeAutoFollowCameraYaw({
+        currentYaw: yawRef.current,
+        movementYaw: nextBikeState.speed > 0.25 ? nextBikeState.heading : null,
+        dt,
+        isDragging: isDraggingRef.current,
+        dragCooldownRemaining: dragCooldownRef.current,
+        cameraMode: activeMode,
+      })
     } else {
       const targetHoriz = computeHorizontalVelocity(inputRef.current, yawRef.current)
       const accel = grounded ? 18 : 8
@@ -358,10 +404,9 @@ export function PlayerController({
 
       body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, true)
 
-      // Smoothly orient stylized character mesh toward movement direction (or camera yaw in place).
+      const targetMeshYaw = computeMeshYawFromVelocity(targetHoriz.x, targetHoriz.z)
       const meshGroup = characterMeshRef.current
       if (meshGroup) {
-        const targetMeshYaw = computeMeshYawFromVelocity(targetHoriz.x, targetHoriz.z)
         if (targetMeshYaw !== null) {
           meshYawRef.current = lerpAngle(
             meshYawRef.current,
@@ -370,11 +415,30 @@ export function PlayerController({
           )
         }
         meshGroup.rotation.y = meshYawRef.current
+        meshGroup.rotation.z = 0
       }
+
+      const horizSpeed = Math.hypot(nextVx, nextVz)
+      avatarMotionRef.current = {
+        speed: horizSpeed,
+        isGrounded: grounded,
+        isSprinting: inputRef.current.sprint && horizSpeed > 0.2,
+        isRidingValenbisi: false,
+      }
+
+      const isMovingBackwardOnly = inputRef.current.backward && !inputRef.current.forward
+      yawRef.current = computeAutoFollowCameraYaw({
+        currentYaw: yawRef.current,
+        movementYaw: targetMeshYaw,
+        dt,
+        isDragging: isDraggingRef.current,
+        dragCooldownRemaining: dragCooldownRef.current,
+        cameraMode: activeMode,
+        allowFollow: !isMovingBackwardOnly,
+      })
     }
 
     // Update camera rig for active perspective (3rd-person with wall pull-in or 1st-person).
-    const activeMode = useCampusStore.getState().cameraMode
     const tuplePos: [number, number, number] = [pos.x, pos.y, pos.z]
     let pose = computeCameraPose(
       tuplePos,
@@ -424,18 +488,43 @@ export function PlayerController({
     lookTargetVecRef.current.set(pose.target[0], pose.target[1], pose.target[2])
     camera.lookAt(lookTargetVecRef.current)
 
-    // Sync playerPosition to store on mount and throttled on movement.
+    // Sync playerPosition and playerYaw to store on mount and throttled on movement.
+    const activePlayerYaw = normalizeAngle(
+      activeRiding
+        ? valenbisiStateRef.current.heading
+        : activeMode === 'first'
+          ? yawRef.current
+          : meshYawRef.current,
+    )
     if (!hasSyncedInitialPosRef.current) {
       hasSyncedInitialPosRef.current = true
       lastSyncedPosRef.current = tuplePos
+      lastSyncedYawRef.current = activePlayerYaw
       setPlayerPosition(tuplePos)
+      setPlayerYaw(activePlayerYaw)
       syncTimerRef.current = 0
     } else {
       syncTimerRef.current += dt
-      if (shouldSyncPlayerPosition(lastSyncedPosRef.current, tuplePos, syncTimerRef.current)) {
-        lastSyncedPosRef.current = tuplePos
+      const posChanged = shouldSyncPlayerPosition(
+        lastSyncedPosRef.current,
+        tuplePos,
+        syncTimerRef.current,
+      )
+      const yawChanged = shouldSyncPlayerYaw(
+        lastSyncedYawRef.current,
+        activePlayerYaw,
+        syncTimerRef.current,
+      )
+      if (posChanged || yawChanged) {
         syncTimerRef.current = 0
-        setPlayerPosition(tuplePos)
+        if (posChanged) {
+          lastSyncedPosRef.current = tuplePos
+          setPlayerPosition(tuplePos)
+        }
+        if (yawChanged) {
+          lastSyncedYawRef.current = activePlayerYaw
+          setPlayerYaw(activePlayerYaw)
+        }
       }
     }
   })
@@ -457,44 +546,20 @@ export function PlayerController({
         restitution={0}
       />
 
-      {/* Stylized campus explorer mesh (hidden in 1st-person view or while riding Valenbisi) */}
+      {/* Articulated stylized campus student avatar (hidden in 1st-person view) */}
       <group
         ref={characterMeshRef}
         name="player-mesh"
-        visible={cameraMode === 'third' && !isRidingValenbisi}
+        position={[0, -CAPSULE_BOTTOM_OFFSET, 0]}
+        visible={cameraMode === 'third'}
       >
-        {/* Torso */}
-        <mesh position={[0, -0.05, 0]} castShadow>
-          <capsuleGeometry args={[0.25, 0.45, 8, 16]} />
-          <meshStandardMaterial color="#1d4ed8" roughness={0.65} />
-        </mesh>
-
-        {/* Legs / lower base */}
-        <mesh position={[0, -0.52, 0]} castShadow>
-          <cylinderGeometry args={[0.2, 0.18, 0.5, 12]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.8} />
-        </mesh>
-
-        {/* Head */}
-        <mesh position={[0, 0.56, 0]} castShadow>
-          <sphereGeometry args={[0.21, 16, 16]} />
-          <meshStandardMaterial color="#f1c27d" roughness={0.6} />
-        </mesh>
-
-        {/* Forward visor (-Z indicates character facing direction) */}
-        <mesh position={[0, 0.58, -0.17]} castShadow>
-          <boxGeometry args={[0.24, 0.08, 0.08]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.3} />
-        </mesh>
-
-        {/* Backpack (+Z) */}
-        <mesh position={[0, 0.02, 0.24]} castShadow>
-          <boxGeometry args={[0.3, 0.38, 0.16]} />
-          <meshStandardMaterial color="#d97706" roughness={0.7} />
-        </mesh>
+        <StudentAvatar
+          motionRef={avatarMotionRef}
+          isRidingValenbisi={isRidingValenbisi}
+        />
       </group>
 
-      {/* Stylized red/silver Valenbisi bike + rider (hidden in 1st-person or on foot) */}
+      {/* Stylized red/silver Valenbisi bike (hidden in 1st-person or on foot) */}
       <group
         ref={bikeMeshRef}
         name="player-valenbisi-mesh"
@@ -502,7 +567,6 @@ export function PlayerController({
         visible={cameraMode === 'third' && isRidingValenbisi}
       >
         <ValenbisiBikeModel
-          showRider
           frontWheelRef={frontWheelRef}
           rearWheelRef={rearWheelRef}
           steerAssemblyRef={steerAssemblyRef}

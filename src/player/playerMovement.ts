@@ -18,9 +18,12 @@ export const PLAYER_MIN_PITCH = -Math.PI / 2.4
 export const PLAYER_MAX_PITCH = Math.PI / 2.4
 export const PLAYER_DEFAULT_PITCH = -0.26
 export const PLAYER_LOOK_SENSITIVITY = 0.0025
+export const PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC = 1.0
+export const PLAYER_CAMERA_AUTO_FOLLOW_RATE = 3.0
 
 export const POSITION_SYNC_INTERVAL_SEC = 0.08
 export const POSITION_SYNC_EPSILON = 0.02
+export const YAW_SYNC_EPSILON = 0.02
 
 export interface MovementInput {
   forward: boolean
@@ -39,6 +42,7 @@ export type PlayerKeyAction =
   | 'sprint'
   | 'jump'
   | 'toggleCamera'
+  | 'toggleBike'
 
 export interface Vec2XZ {
   x: number
@@ -82,9 +86,45 @@ export function mapKeyToAction(code: string): PlayerKeyAction | null {
       return 'jump'
     case 'KeyV':
       return 'toggleCamera'
+    case 'KeyB':
+      return 'toggleBike'
     default:
       return null
   }
+}
+
+export function isMovementAction(action: PlayerKeyAction): action is keyof MovementInput {
+  return action !== 'toggleCamera' && action !== 'toggleBike'
+}
+
+export interface DiscreteActionHandlers {
+  toggleCameraMode: () => void
+  isRidingValenbisi: boolean
+  setRidingValenbisi: (riding: boolean) => void
+}
+
+/**
+ * Executes discrete one-shot keyboard actions (camera toggle, Valenbisi toggle).
+ * Returns true if the action was handled as a discrete trigger.
+ */
+export function triggerDiscretePlayerAction(
+  action: PlayerKeyAction,
+  repeat: boolean,
+  handlers: DiscreteActionHandlers,
+): boolean {
+  if (action === 'toggleCamera') {
+    if (!repeat) {
+      handlers.toggleCameraMode()
+    }
+    return true
+  }
+  if (action === 'toggleBike') {
+    if (!repeat) {
+      handlers.setRidingValenbisi(!handlers.isRidingValenbisi)
+    }
+    return true
+  }
+  return false
 }
 
 export function clampPitch(pitch: number): number {
@@ -95,6 +135,45 @@ export function lerpAngle(current: number, target: number, t: number): number {
   let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI
   if (diff < -Math.PI) diff += Math.PI * 2
   return current + diff * t
+}
+
+export interface AutoFollowCameraParams {
+  currentYaw: number
+  movementYaw: number | null
+  dt: number
+  isDragging: boolean
+  dragCooldownRemaining: number
+  cameraMode: CameraMode
+  allowFollow?: boolean
+}
+
+/**
+ * Smoothly aligns third-person camera yaw behind the player's movement direction
+ * once mouse-drag and its cooldown have elapsed.
+ */
+export function computeAutoFollowCameraYaw({
+  currentYaw,
+  movementYaw,
+  dt,
+  isDragging,
+  dragCooldownRemaining,
+  cameraMode,
+  allowFollow = true,
+}: AutoFollowCameraParams): number {
+  if (
+    cameraMode !== 'third' ||
+    !allowFollow ||
+    isDragging ||
+    dragCooldownRemaining > 0 ||
+    movementYaw === null ||
+    !Number.isFinite(dt) ||
+    dt <= 0
+  ) {
+    return currentYaw
+  }
+
+  const blend = 1 - Math.exp(-PLAYER_CAMERA_AUTO_FOLLOW_RATE * dt)
+  return lerpAngle(currentYaw, movementYaw, blend)
 }
 
 /**
@@ -201,4 +280,17 @@ export function shouldSyncPlayerPosition(
   const dy = current[1] - lastSynced[1]
   const dz = current[2] - lastSynced[2]
   return dx * dx + dy * dy + dz * dz >= POSITION_SYNC_EPSILON * POSITION_SYNC_EPSILON
+}
+
+export function shouldSyncPlayerYaw(
+  lastSyncedYaw: number,
+  currentYaw: number,
+  elapsedSinceSync: number,
+): boolean {
+  if (elapsedSinceSync < POSITION_SYNC_INTERVAL_SEC) {
+    return false
+  }
+  let diff = ((currentYaw - lastSyncedYaw + Math.PI) % (Math.PI * 2)) - Math.PI
+  if (diff < -Math.PI) diff += Math.PI * 2
+  return Math.abs(diff) >= YAW_SYNC_EPSILON
 }

@@ -3,12 +3,14 @@ import { useCampusStore } from '../state/useCampusStore'
 import {
   canPlayerJump,
   clampPitch,
+  computeAutoFollowCameraYaw,
   computeCameraPose,
   computeHorizontalVelocity,
   computeMeshYawFromVelocity,
   createEmptyMovementInput,
   lerpAngle,
   mapKeyToAction,
+  PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC,
   PLAYER_EYE_HEIGHT_OFFSET,
   PLAYER_MAX_PITCH,
   PLAYER_MIN_PITCH,
@@ -18,6 +20,9 @@ import {
   PLAYER_WALK_SPEED,
   POSITION_SYNC_INTERVAL_SEC,
   shouldSyncPlayerPosition,
+  shouldSyncPlayerYaw,
+  triggerDiscretePlayerAction,
+  YAW_SYNC_EPSILON,
 } from './playerMovement'
 
 describe('useCampusStore player & cameraMode integration', () => {
@@ -28,10 +33,14 @@ describe('useCampusStore player & cameraMode integration', () => {
       cameraPerspective: 'third-person',
       cameraMode: 'third',
       playerPosition: [0, 0, 0],
+      playerYaw: 0,
       manualHour: null,
       hourOverride: null,
       isMapOpen: false,
       nearbyInteractableId: null,
+      isRidingValenbisi: false,
+      nearbyPrompt: null,
+      selectedDestinationId: null,
     })
   })
 
@@ -71,6 +80,7 @@ describe('playerMovement helpers', () => {
     expect(mapKeyToAction('ShiftRight')).toBe('sprint')
     expect(mapKeyToAction('Space')).toBe('jump')
     expect(mapKeyToAction('KeyV')).toBe('toggleCamera')
+    expect(mapKeyToAction('KeyB')).toBe('toggleBike')
     expect(mapKeyToAction('KeyQ')).toBeNull()
   })
 
@@ -148,5 +158,96 @@ describe('playerMovement helpers', () => {
     expect(shouldSyncPlayerPosition(start, [1, 2, 0], POSITION_SYNC_INTERVAL_SEC * 0.5)).toBe(false)
     expect(shouldSyncPlayerPosition(start, [0.005, 2, 0], POSITION_SYNC_INTERVAL_SEC)).toBe(false)
     expect(shouldSyncPlayerPosition(start, [0.1, 2, 0], POSITION_SYNC_INTERVAL_SEC)).toBe(true)
+  })
+
+  it('throttles store playerYaw synchronization across angle wraparound', () => {
+    expect(shouldSyncPlayerYaw(0, 0.5, POSITION_SYNC_INTERVAL_SEC * 0.5)).toBe(false)
+    expect(
+      shouldSyncPlayerYaw(0, YAW_SYNC_EPSILON * 0.5, POSITION_SYNC_INTERVAL_SEC),
+    ).toBe(false)
+    expect(shouldSyncPlayerYaw(0, 0.1, POSITION_SYNC_INTERVAL_SEC)).toBe(true)
+    expect(
+      shouldSyncPlayerYaw(Math.PI - 0.005, -Math.PI + 0.005, POSITION_SYNC_INTERVAL_SEC),
+    ).toBe(false)
+  })
+
+  it('auto-follows movement yaw in third-person after drag cooldown expires', () => {
+    // Does not rotate while actively dragging
+    expect(
+      computeAutoFollowCameraYaw({
+        currentYaw: 0,
+        movementYaw: Math.PI / 2,
+        dt: 0.05,
+        isDragging: true,
+        dragCooldownRemaining: 0,
+        cameraMode: 'third',
+      }),
+    ).toBe(0)
+
+    // Does not rotate during post-drag cooldown
+    expect(
+      computeAutoFollowCameraYaw({
+        currentYaw: 0,
+        movementYaw: Math.PI / 2,
+        dt: 0.05,
+        isDragging: false,
+        dragCooldownRemaining: PLAYER_CAMERA_AUTO_FOLLOW_COOLDOWN_SEC * 0.5,
+        cameraMode: 'third',
+      }),
+    ).toBe(0)
+
+    // Does not rotate in first-person mode or when stationary
+    expect(
+      computeAutoFollowCameraYaw({
+        currentYaw: 0,
+        movementYaw: Math.PI / 2,
+        dt: 0.05,
+        isDragging: false,
+        dragCooldownRemaining: 0,
+        cameraMode: 'first',
+      }),
+    ).toBe(0)
+    expect(
+      computeAutoFollowCameraYaw({
+        currentYaw: 0.4,
+        movementYaw: null,
+        dt: 0.05,
+        isDragging: false,
+        dragCooldownRemaining: 0,
+        cameraMode: 'third',
+      }),
+    ).toBe(0.4)
+
+    // Smoothly interpolates toward movement yaw along shortest arc once cooldown clears
+    const nextYaw = computeAutoFollowCameraYaw({
+      currentYaw: Math.PI - 0.1,
+      movementYaw: -Math.PI + 0.2,
+      dt: 0.1,
+      isDragging: false,
+      dragCooldownRemaining: 0,
+      cameraMode: 'third',
+    })
+    expect(nextYaw).toBeGreaterThan(Math.PI - 0.1)
+    expect(nextYaw).toBeLessThan(Math.PI + 0.2)
+  })
+
+  it('toggles Valenbisi riding anywhere via B key discrete action without repeating', () => {
+    const action = mapKeyToAction('KeyB')
+    expect(action).toBe('toggleBike')
+    if (!action) return
+
+    // Key repeat should not toggle
+    expect(triggerDiscretePlayerAction(action, true, useCampusStore.getState())).toBe(true)
+    expect(useCampusStore.getState().isRidingValenbisi).toBe(false)
+
+    // First press mounts bike anywhere on campus
+    expect(triggerDiscretePlayerAction(action, false, useCampusStore.getState())).toBe(true)
+    expect(useCampusStore.getState().isRidingValenbisi).toBe(true)
+    expect(useCampusStore.getState().locomotionMode).toBe('bike')
+
+    // Second press dismounts bike
+    expect(triggerDiscretePlayerAction(action, false, useCampusStore.getState())).toBe(true)
+    expect(useCampusStore.getState().isRidingValenbisi).toBe(false)
+    expect(useCampusStore.getState().locomotionMode).toBe('walk')
   })
 })
