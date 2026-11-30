@@ -3,6 +3,7 @@ import { useGLTF } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 import { CAMPUS_BUILDINGS, type CampusBuilding } from '../data/campusBuildings'
+import { BuildingLabels } from './BuildingLabels'
 
 export interface HeroBuildingModelSpec {
   readonly modelPath: string
@@ -107,6 +108,7 @@ export function HeroBuildings() {
         if (!spec) return null
         return <HeroBuildingInstance key={building.id} building={building} spec={spec} />
       })}
+      <BuildingLabels specs={HERO_BUILDING_SPECS} />
     </group>
   )
 }
