@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, useRapier, type RapierRigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 import { useCampusStore } from '../state/useCampusStore'
+import { ValenbisiBikeModel } from './ValenbisiBikeMesh'
 import {
   canPlayerJump,
   clampPitch,
@@ -24,6 +25,14 @@ import {
   shouldSyncPlayerPosition,
   type MovementInput,
 } from './playerMovement'
+import {
+  computeValenbisiVelocity,
+  createInitialValenbisiState,
+  movementInputToValenbisiInput,
+  normalizeAngle,
+  stepValenbisiPhysics,
+  type ValenbisiState,
+} from './valenbisiPhysics'
 
 export interface PlayerControllerProps {
   /** Initial spawn position [x, y, z] in meters. */
@@ -31,6 +40,7 @@ export interface PlayerControllerProps {
 }
 
 const DEFAULT_SPAWN_POSITION: [number, number, number] = [0, 2, 0]
+const CAPSULE_BOTTOM_OFFSET = PLAYER_CAPSULE_HALF_HEIGHT + PLAYER_CAPSULE_RADIUS
 
 const GROUND_PROBE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
@@ -39,6 +49,51 @@ const GROUND_PROBE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [0, PLAYER_GROUND_PROBE_OFFSET],
   [0, -PLAYER_GROUND_PROBE_OFFSET],
 ]
+
+/**
+ * Checks if a low obstacle (curb or ramp lip) blocks ankle height while knee
+ * height remains clear, returning true when step-assist lift should apply.
+ */
+function hasStepClearance(
+  rapier: ReturnType<typeof useRapier>['rapier'],
+  world: ReturnType<typeof useRapier>['world'],
+  body: RapierRigidBody,
+  pos: { x: number; y: number; z: number },
+  dirX: number,
+  dirZ: number,
+  extraReach: number,
+): boolean {
+  const footY = pos.y - CAPSULE_BOTTOM_OFFSET
+  const ankleRay = new rapier.Ray(
+    { x: pos.x, y: footY + 0.09, z: pos.z },
+    { x: dirX, y: 0, z: dirZ },
+  )
+  const ankleHit = world.castRay(
+    ankleRay,
+    PLAYER_CAPSULE_RADIUS + 0.22 + extraReach,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    body,
+  )
+  if (ankleHit === null) return false
+
+  const kneeRay = new rapier.Ray(
+    { x: pos.x, y: footY + 0.43, z: pos.z },
+    { x: dirX, y: 0, z: dirZ },
+  )
+  const kneeHit = world.castRay(
+    kneeRay,
+    PLAYER_CAPSULE_RADIUS + 0.35 + extraReach,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    body,
+  )
+  return kneeHit === null
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -61,6 +116,10 @@ export function PlayerController({
 }: PlayerControllerProps) {
   const rigidBodyRef = useRef<RapierRigidBody | null>(null)
   const characterMeshRef = useRef<THREE.Group | null>(null)
+  const bikeMeshRef = useRef<THREE.Group | null>(null)
+  const frontWheelRef = useRef<THREE.Group | null>(null)
+  const rearWheelRef = useRef<THREE.Group | null>(null)
+  const steerAssemblyRef = useRef<THREE.Group | null>(null)
 
   const inputRef = useRef<MovementInput>(createEmptyMovementInput())
   const yawRef = useRef(0)
@@ -70,11 +129,16 @@ export function PlayerController({
   const isDraggingRef = useRef(false)
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
 
+  const valenbisiStateRef = useRef<ValenbisiState>(createInitialValenbisiState(0))
+  const wasRidingRef = useRef(false)
+  const prevCommandedBikeSpeedRef = useRef(0)
+
   const hasSyncedInitialPosRef = useRef(false)
   const lastSyncedPosRef = useRef<[number, number, number]>([...initialPosition])
   const syncTimerRef = useRef(0)
 
   const cameraMode = useCampusStore((s) => s.cameraMode)
+  const isRidingValenbisi = useCampusStore((s) => s.isRidingValenbisi)
   const setPlayerPosition = useCampusStore((s) => s.setPlayerPosition)
 
   const { camera, gl } = useThree()
@@ -203,74 +267,110 @@ export function PlayerController({
       }
     }
 
-    const targetHoriz = computeHorizontalVelocity(inputRef.current, yawRef.current)
-    const accel = grounded ? 18 : 8
-    const blend = 1 - Math.exp(-accel * dt)
-    const nextVx = currentVel.x + (targetHoriz.x - currentVel.x) * blend
-    const nextVz = currentVel.z + (targetHoriz.z - currentVel.z) * blend
+    const activeRiding = useCampusStore.getState().isRidingValenbisi
+    if (activeRiding && !wasRidingRef.current) {
+      valenbisiStateRef.current = createInitialValenbisiState(yawRef.current)
+      prevCommandedBikeSpeedRef.current = 0
+      wasRidingRef.current = true
+    } else if (!activeRiding && wasRidingRef.current) {
+      meshYawRef.current = valenbisiStateRef.current.heading
+      valenbisiStateRef.current = createInitialValenbisiState(meshYawRef.current)
+      prevCommandedBikeSpeedRef.current = 0
+      wasRidingRef.current = false
+    }
 
-    let nextVy = currentVel.y
+    if (activeRiding) {
+      // Damp bike speed if Rapier blocked forward motion against a wall/building.
+      if (prevCommandedBikeSpeedRef.current > 1.5) {
+        const prevHeading = valenbisiStateRef.current.heading
+        const fwdX = -Math.sin(prevHeading)
+        const fwdZ = -Math.cos(prevHeading)
+        const measuredFwdSpeed = currentVel.x * fwdX + currentVel.z * fwdZ
+        if (measuredFwdSpeed < prevCommandedBikeSpeedRef.current * 0.35) {
+          valenbisiStateRef.current = {
+            ...valenbisiStateRef.current,
+            speed: Math.max(0, measuredFwdSpeed),
+          }
+        }
+      }
 
-    if (
-      inputRef.current.jump &&
-      canPlayerJump(grounded, currentVel.y, jumpCooldownRef.current)
-    ) {
-      nextVy = PLAYER_JUMP_VELOCITY
-      jumpCooldownRef.current = 0.16
-    } else if (grounded && (targetHoriz.x !== 0 || targetHoriz.z !== 0)) {
-      // Curb / low-step assist: if an obstacle hits at ankle height while knee height is clear, lift gently.
-      const speed = Math.hypot(targetHoriz.x, targetHoriz.z)
-      const dirX = targetHoriz.x / speed
-      const dirZ = targetHoriz.z / speed
-      const footY = pos.y - PLAYER_CAPSULE_HALF_HEIGHT - PLAYER_CAPSULE_RADIUS
+      const prevHeading = valenbisiStateRef.current.heading
+      const bikeInput = movementInputToValenbisiInput(inputRef.current)
+      const nextBikeState = stepValenbisiPhysics(valenbisiStateRef.current, bikeInput, dt)
+      valenbisiStateRef.current = nextBikeState
+      prevCommandedBikeSpeedRef.current = nextBikeState.speed
 
-      const ankleRay = new rapier.Ray(
-        { x: pos.x, y: footY + 0.1, z: pos.z },
-        { x: dirX, y: 0, z: dirZ },
-      )
-      const ankleHit = world.castRay(
-        ankleRay,
-        PLAYER_CAPSULE_RADIUS + 0.22,
-        true,
-        undefined,
-        undefined,
-        undefined,
-        body,
-      )
-      if (ankleHit !== null) {
-        const kneeRay = new rapier.Ray(
-          { x: pos.x, y: footY + 0.42, z: pos.z },
-          { x: dirX, y: 0, z: dirZ },
-        )
-        const kneeHit = world.castRay(
-          kneeRay,
-          PLAYER_CAPSULE_RADIUS + 0.35,
-          true,
-          undefined,
-          undefined,
-          undefined,
-          body,
-        )
-        if (kneeHit === null) {
+      // Turn camera yaw with handlebar steering while preserving free mouse look.
+      const deltaHeading = normalizeAngle(nextBikeState.heading - prevHeading)
+      yawRef.current = normalizeAngle(yawRef.current + deltaHeading)
+
+      const bikeVel = computeValenbisiVelocity(nextBikeState.speed, nextBikeState.heading)
+      let nextVy = currentVel.y
+
+      if (grounded && nextBikeState.speed > 0.25) {
+        const dirX = -Math.sin(nextBikeState.heading)
+        const dirZ = -Math.cos(nextBikeState.heading)
+        if (hasStepClearance(rapier, world, body, pos, dirX, dirZ, 0.14)) {
+          nextVy = Math.max(nextVy, Math.min(4.2, 2.2 + nextBikeState.speed * 0.2))
+        }
+      }
+
+      body.setLinvel({ x: bikeVel.x, y: nextVy, z: bikeVel.z }, true)
+
+      const bikeGroup = bikeMeshRef.current
+      if (bikeGroup) {
+        bikeGroup.rotation.y = nextBikeState.heading
+        bikeGroup.rotation.z = nextBikeState.leanAngle
+      }
+      if (frontWheelRef.current) {
+        frontWheelRef.current.rotation.x = -nextBikeState.wheelSpin
+      }
+      if (rearWheelRef.current) {
+        rearWheelRef.current.rotation.x = -nextBikeState.wheelSpin
+      }
+      if (steerAssemblyRef.current) {
+        const steerVisual = ((bikeInput.steerLeft ? 1 : 0) - (bikeInput.steerRight ? 1 : 0)) * 0.22
+        steerAssemblyRef.current.rotation.y = steerVisual
+      }
+    } else {
+      const targetHoriz = computeHorizontalVelocity(inputRef.current, yawRef.current)
+      const accel = grounded ? 18 : 8
+      const blend = 1 - Math.exp(-accel * dt)
+      const nextVx = currentVel.x + (targetHoriz.x - currentVel.x) * blend
+      const nextVz = currentVel.z + (targetHoriz.z - currentVel.z) * blend
+
+      let nextVy = currentVel.y
+
+      if (
+        inputRef.current.jump &&
+        canPlayerJump(grounded, currentVel.y, jumpCooldownRef.current)
+      ) {
+        nextVy = PLAYER_JUMP_VELOCITY
+        jumpCooldownRef.current = 0.16
+      } else if (grounded && (targetHoriz.x !== 0 || targetHoriz.z !== 0)) {
+        const speed = Math.hypot(targetHoriz.x, targetHoriz.z)
+        const dirX = targetHoriz.x / speed
+        const dirZ = targetHoriz.z / speed
+        if (hasStepClearance(rapier, world, body, pos, dirX, dirZ, 0)) {
           nextVy = Math.max(nextVy, 3.0)
         }
       }
-    }
 
-    body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, true)
+      body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, true)
 
-    // Smoothly orient stylized character mesh toward movement direction (or camera yaw in place).
-    const meshGroup = characterMeshRef.current
-    if (meshGroup) {
-      const targetMeshYaw = computeMeshYawFromVelocity(targetHoriz.x, targetHoriz.z)
-      if (targetMeshYaw !== null) {
-        meshYawRef.current = lerpAngle(
-          meshYawRef.current,
-          targetMeshYaw,
-          1 - Math.exp(-14 * dt),
-        )
+      // Smoothly orient stylized character mesh toward movement direction (or camera yaw in place).
+      const meshGroup = characterMeshRef.current
+      if (meshGroup) {
+        const targetMeshYaw = computeMeshYawFromVelocity(targetHoriz.x, targetHoriz.z)
+        if (targetMeshYaw !== null) {
+          meshYawRef.current = lerpAngle(
+            meshYawRef.current,
+            targetMeshYaw,
+            1 - Math.exp(-14 * dt),
+          )
+        }
+        meshGroup.rotation.y = meshYawRef.current
       }
-      meshGroup.rotation.y = meshYawRef.current
     }
 
     // Update camera rig for active perspective (3rd-person with wall pull-in or 1st-person).
@@ -357,8 +457,12 @@ export function PlayerController({
         restitution={0}
       />
 
-      {/* Stylized campus explorer mesh (hidden in 1st-person view) */}
-      <group ref={characterMeshRef} name="player-mesh" visible={cameraMode === 'third'}>
+      {/* Stylized campus explorer mesh (hidden in 1st-person view or while riding Valenbisi) */}
+      <group
+        ref={characterMeshRef}
+        name="player-mesh"
+        visible={cameraMode === 'third' && !isRidingValenbisi}
+      >
         {/* Torso */}
         <mesh position={[0, -0.05, 0]} castShadow>
           <capsuleGeometry args={[0.25, 0.45, 8, 16]} />
@@ -388,6 +492,21 @@ export function PlayerController({
           <boxGeometry args={[0.3, 0.38, 0.16]} />
           <meshStandardMaterial color="#d97706" roughness={0.7} />
         </mesh>
+      </group>
+
+      {/* Stylized red/silver Valenbisi bike + rider (hidden in 1st-person or on foot) */}
+      <group
+        ref={bikeMeshRef}
+        name="player-valenbisi-mesh"
+        position={[0, -CAPSULE_BOTTOM_OFFSET, 0]}
+        visible={cameraMode === 'third' && isRidingValenbisi}
+      >
+        <ValenbisiBikeModel
+          showRider
+          frontWheelRef={frontWheelRef}
+          rearWheelRef={rearWheelRef}
+          steerAssemblyRef={steerAssemblyRef}
+        />
       </group>
     </RigidBody>
   )

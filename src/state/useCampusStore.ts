@@ -16,6 +16,8 @@ export interface CampusState {
   hourOverride: number | null
   isMapOpen: boolean
   nearbyInteractableId: string | null
+  isRidingValenbisi: boolean
+  nearbyPrompt: string | null
   setLocomotionMode: (mode: LocomotionMode) => void
   toggleCameraPerspective: () => void
   toggleCameraMode: () => void
@@ -24,6 +26,8 @@ export interface CampusState {
   setHourOverride: (hour: number | null) => void
   toggleMap: () => void
   setNearbyInteractableId: (id: string | null) => void
+  setRidingValenbisi: (riding: boolean) => void
+  setNearbyPrompt: (prompt: string | null) => void
 }
 
 function clampHour(hour: number | null): number | null {
@@ -41,6 +45,8 @@ export const useCampusStore = create<CampusState>((set) => ({
   hourOverride: null,
   isMapOpen: false,
   nearbyInteractableId: null,
+  isRidingValenbisi: false,
+  nearbyPrompt: null,
   setLocomotionMode: (locomotionMode) => set({ locomotionMode }),
   toggleCameraPerspective: () =>
     set((state) => {
@@ -64,4 +70,10 @@ export const useCampusStore = create<CampusState>((set) => ({
   setHourOverride: (hourOverride) => set({ hourOverride: clampHour(hourOverride) }),
   toggleMap: () => set((state) => ({ isMapOpen: !state.isMapOpen })),
   setNearbyInteractableId: (nearbyInteractableId) => set({ nearbyInteractableId }),
+  setRidingValenbisi: (isRidingValenbisi) =>
+    set({
+      isRidingValenbisi,
+      locomotionMode: isRidingValenbisi ? 'bike' : 'walk',
+    }),
+  setNearbyPrompt: (nearbyPrompt) => set({ nearbyPrompt }),
 }))

@@ -1,4 +1,27 @@
 export { PlayerController, type PlayerControllerProps } from './PlayerController'
+export { ValenbisiBikeModel, type ValenbisiBikeModelProps } from './ValenbisiBikeMesh'
+export {
+  computeSteerRate,
+  computeValenbisiVelocity,
+  createInitialValenbisiState,
+  movementInputToValenbisiInput,
+  normalizeAngle,
+  stepValenbisiPhysics,
+  VALENBISI_AIR_DRAG,
+  VALENBISI_BRAKE_DECEL,
+  VALENBISI_CRUISE_SPEED,
+  VALENBISI_MAX_LEAN_RAD,
+  VALENBISI_MAX_SPEED,
+  VALENBISI_MAX_STEER_RATE,
+  VALENBISI_MIN_STEER_SPEED,
+  VALENBISI_PEDAL_ACCEL,
+  VALENBISI_ROLLING_FRICTION,
+  VALENBISI_SPRINT_ACCEL,
+  VALENBISI_STEER_REF_SPEED,
+  VALENBISI_WHEEL_RADIUS,
+  type ValenbisiInput,
+  type ValenbisiState,
+} from './valenbisiPhysics'
 export {
   canPlayerJump,
   clampPitch,

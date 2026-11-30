@@ -11,6 +11,8 @@ describe('useCampusStore', () => {
       hourOverride: null,
       isMapOpen: false,
       nearbyInteractableId: null,
+      isRidingValenbisi: false,
+      nearbyPrompt: null,
     })
   })
 
@@ -42,5 +44,27 @@ describe('useCampusStore', () => {
 
     store.setHourOverride(null)
     expect(useCampusStore.getState().hourOverride).toBeNull()
+  })
+
+  it('tracks Valenbisi riding state, locomotionMode sync, and nearbyPrompt', () => {
+    const store = useCampusStore.getState()
+    expect(store.isRidingValenbisi).toBe(false)
+    expect(store.nearbyPrompt).toBeNull()
+
+    store.setRidingValenbisi(true)
+    expect(useCampusStore.getState().isRidingValenbisi).toBe(true)
+    expect(useCampusStore.getState().locomotionMode).toBe('bike')
+
+    store.setNearbyPrompt('Pulsa E para aparcar Valenbisi (Zona Farmacia)')
+    expect(useCampusStore.getState().nearbyPrompt).toBe(
+      'Pulsa E para aparcar Valenbisi (Zona Farmacia)',
+    )
+
+    store.setRidingValenbisi(false)
+    expect(useCampusStore.getState().isRidingValenbisi).toBe(false)
+    expect(useCampusStore.getState().locomotionMode).toBe('walk')
+
+    store.setNearbyPrompt(null)
+    expect(useCampusStore.getState().nearbyPrompt).toBeNull()
   })
 })
