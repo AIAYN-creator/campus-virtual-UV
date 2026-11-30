@@ -8,6 +8,7 @@ describe('useCampusStore', () => {
       locomotionMode: 'walk',
       cameraPerspective: 'third-person',
       manualHour: null,
+      hourOverride: null,
       isMapOpen: false,
       nearbyInteractableId: null,
     })
@@ -24,5 +25,22 @@ describe('useCampusStore', () => {
     const updated = useCampusStore.getState()
     expect(updated.cameraPerspective).toBe('first-person')
     expect(updated.isMapOpen).toBe(true)
+  })
+
+  it('updates and clears hourOverride within [0, 24]', () => {
+    const store = useCampusStore.getState()
+    expect(store.hourOverride).toBeNull()
+
+    store.setHourOverride(21.5)
+    expect(useCampusStore.getState().hourOverride).toBe(21.5)
+
+    store.setHourOverride(30)
+    expect(useCampusStore.getState().hourOverride).toBe(24)
+
+    store.setHourOverride(-3)
+    expect(useCampusStore.getState().hourOverride).toBe(0)
+
+    store.setHourOverride(null)
+    expect(useCampusStore.getState().hourOverride).toBeNull()
   })
 })
