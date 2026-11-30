@@ -2,11 +2,14 @@ import { create } from 'zustand'
 
 export type LocomotionMode = 'walk' | 'bike'
 export type CameraPerspective = 'third-person' | 'first-person'
+export type CameraMode = 'third' | 'first'
 
 export interface CampusState {
   campusId: 'burjassot'
   locomotionMode: LocomotionMode
   cameraPerspective: CameraPerspective
+  cameraMode: CameraMode
+  playerPosition: [number, number, number]
   /** Active hour of day in [0, 24), or null to use real local time. */
   manualHour: number | null
   /** Optional hour override in [0, 24] (null = real-time Burjassot clock). */
@@ -15,6 +18,8 @@ export interface CampusState {
   nearbyInteractableId: string | null
   setLocomotionMode: (mode: LocomotionMode) => void
   toggleCameraPerspective: () => void
+  toggleCameraMode: () => void
+  setPlayerPosition: (pos: [number, number, number]) => void
   setManualHour: (hour: number | null) => void
   setHourOverride: (hour: number | null) => void
   toggleMap: () => void
@@ -30,16 +35,31 @@ export const useCampusStore = create<CampusState>((set) => ({
   campusId: 'burjassot',
   locomotionMode: 'walk',
   cameraPerspective: 'third-person',
+  cameraMode: 'third',
+  playerPosition: [0, 0, 0],
   manualHour: null,
   hourOverride: null,
   isMapOpen: false,
   nearbyInteractableId: null,
   setLocomotionMode: (locomotionMode) => set({ locomotionMode }),
   toggleCameraPerspective: () =>
-    set((state) => ({
-      cameraPerspective:
-        state.cameraPerspective === 'third-person' ? 'first-person' : 'third-person',
-    })),
+    set((state) => {
+      const nextPerspective: CameraPerspective =
+        state.cameraPerspective === 'third-person' ? 'first-person' : 'third-person'
+      return {
+        cameraPerspective: nextPerspective,
+        cameraMode: nextPerspective === 'third-person' ? 'third' : 'first',
+      }
+    }),
+  toggleCameraMode: () =>
+    set((state) => {
+      const nextMode: CameraMode = state.cameraMode === 'third' ? 'first' : 'third'
+      return {
+        cameraMode: nextMode,
+        cameraPerspective: nextMode === 'third' ? 'third-person' : 'first-person',
+      }
+    }),
+  setPlayerPosition: (pos) => set({ playerPosition: [pos[0], pos[1], pos[2]] }),
   setManualHour: (manualHour) => set({ manualHour: clampHour(manualHour) }),
   setHourOverride: (hourOverride) => set({ hourOverride: clampHour(hourOverride) }),
   toggleMap: () => set((state) => ({ isMapOpen: !state.isMapOpen })),
