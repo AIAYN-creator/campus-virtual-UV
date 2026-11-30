@@ -1,2 +1,7 @@
-// Placeholder module for campus interactables (Valenbisi stations, vending machines, faculty signs).
-export {}
+export { FacultySigns } from './FacultySigns'
+export {
+  computeValenbisiPrompt,
+  VALENBISI_INTERACT_RADIUS,
+  ValenbisiStations,
+} from './ValenbisiStations'
+export { VendingMachines } from './VendingMachines'

@@ -1,4 +1,5 @@
 import { Suspense } from 'react'
+import { FacultySigns, ValenbisiStations, VendingMachines } from '../interactables'
 import { PlayerController } from '../player'
 import { CampusBase } from './CampusBase'
 import { CampusProps } from './CampusProps'
@@ -7,7 +8,7 @@ import { SolarLighting } from './SolarLighting'
 
 /**
  * Main R3F + Rapier campus scene combining astronomical lighting, Burjassot OSM base,
- * hero buildings, instanced props, and the player controller.
+ * hero buildings, instanced props, interactables, and the player controller.
  */
 export function BaseScene() {
   return (
@@ -19,6 +20,10 @@ export function BaseScene() {
         <HeroBuildings />
         <CampusProps />
       </Suspense>
+
+      <ValenbisiStations />
+      <VendingMachines />
+      <FacultySigns />
 
       <PlayerController />
     </>
