@@ -1,11 +1,13 @@
 import { Suspense } from 'react'
-import { OrbitControls } from '@react-three/drei'
-import { RigidBody } from '@react-three/rapier'
+import { PlayerController } from '../player'
 import { CampusBase } from './CampusBase'
+import { CampusProps } from './CampusProps'
+import { HeroBuildings } from './HeroBuildings'
 import { SolarLighting } from './SolarLighting'
 
 /**
- * Main R3F + Rapier campus scene combining astronomical lighting and Burjassot OSM base.
+ * Main R3F + Rapier campus scene combining astronomical lighting, Burjassot OSM base,
+ * hero buildings, instanced props, and the player controller.
  */
 export function BaseScene() {
   return (
@@ -14,17 +16,11 @@ export function BaseScene() {
 
       <Suspense fallback={null}>
         <CampusBase />
+        <HeroBuildings />
+        <CampusProps />
       </Suspense>
 
-      {/* Dynamic test box */}
-      <RigidBody position={[0, 3, 0]} colliders="cuboid">
-        <mesh castShadow>
-          <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#d97724" />
-        </mesh>
-      </RigidBody>
-
-      <OrbitControls makeDefault />
+      <PlayerController />
     </>
   )
 }
